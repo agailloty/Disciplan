@@ -60,20 +60,22 @@ TicketDto buildTicket(
   String id,
   int number,
   String title,
-  StatusCategory category,
-) {
+  StatusCategory category, {
+  String projectId = 'proj_1',
+  String projectKey = 'CAMP',
+}) {
   return TicketDto(
     id: id,
-    projectId: 'proj_1',
-    projectKey: 'DISC',
+    projectId: projectId,
+    projectKey: projectKey,
     ticketNumber: number,
-    ticketRef: 'DISC-$number',
+    ticketRef: '$projectKey-$number',
     title: title,
     type: TicketType.task,
     priority: CardPriority.medium,
     status: TicketStatusDto(
       id: 'status-$category',
-      projectId: 'proj_1',
+      projectId: projectId,
       name: category.name,
       color: '#9CA3AF',
       order: category.value,
@@ -89,7 +91,14 @@ TicketDto buildTicket(
 }
 
 final todoTicket = buildTicket('t-1', 1, 'Rédiger le brief créatif', StatusCategory.backlog);
-final inProgressTicket = buildTicket('t-2', 2, 'Préparer la revue de sprint', StatusCategory.inProgress);
+final inProgressTicket = buildTicket(
+  't-2',
+  2,
+  'Préparer la revue de sprint',
+  StatusCategory.inProgress,
+  projectId: 'proj_2',
+  projectKey: 'DISC',
+);
 final doneTicket = buildTicket('t-3', 3, 'Archiver la campagne précédente', StatusCategory.done);
 
 class FakeDashboardProjectRepo implements IProjectRepository {
@@ -382,6 +391,38 @@ void main() {
 
     expect(container.read(dashboardStatusFilterProvider).contains(StatusCategory.done), isTrue);
     expect(find.text('Archiver la campagne précédente'), findsOneWidget);
+  });
+
+  testWidgets('Project filter restricts my-tickets list and overview widget is removed',
+      (WidgetTester tester) async {
+    await pumpApp(tester, const Size(1440, 900));
+
+    // The removed "Aperçu des tickets" card must not appear on the home page.
+    expect(find.text('Aperçu des tickets'), findsNothing);
+
+    // By default all projects are shown (tickets from proj_1 and proj_2).
+    expect(find.text('Rédiger le brief créatif'), findsOneWidget);
+    expect(find.text('Préparer la revue de sprint'), findsOneWidget);
+
+    // Open the project filter menu and select only "Migration Disciplan" (proj_2).
+    await tester.tap(find.text('Projets'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Migration Disciplan').last);
+    await tester.pumpAndSettle();
+
+    expect(container.read(dashboardProjectFilterProvider), {'proj_2'});
+    expect(find.text('Préparer la revue de sprint'), findsOneWidget);
+    expect(find.text('Rédiger le brief créatif'), findsNothing);
+
+    // Reset via "Tous les projets".
+    await tester.tap(find.text('Projets (1)'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Tous les projets'));
+    await tester.pumpAndSettle();
+
+    expect(container.read(dashboardProjectFilterProvider), isEmpty);
+    expect(find.text('Rédiger le brief créatif'), findsOneWidget);
+    expect(find.text('Préparer la revue de sprint'), findsOneWidget);
   });
 
   testWidgets('Mobile dashboard renders stacked cards and ticket rows', (WidgetTester tester) async {

@@ -204,6 +204,14 @@ class _MobileTicketDetailSheetState
     }
   }
 
+  void _openSubtask(TicketDto subtask) {
+    final router = GoRouter.maybeOf(context);
+    if (ModalRoute.of(context) is PopupRoute) {
+      Navigator.of(context).pop();
+    }
+    router?.push('/tickets/${subtask.ticketRef}');
+  }
+
   Future<void> _toggleSubtaskDone(
     TicketDto parentTicket,
     TicketDto subtask,
@@ -819,44 +827,79 @@ class _MobileTicketDetailSheetState
             final isDone = sub.status.category == StatusCategory.done;
             return Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: InkWell(
-                onTap: () => _toggleSubtaskDone(ticket, sub, project),
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: NeoSpacing.spaceSm,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: NeoColors.surfaceContainerLowest,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: NeoColors.borderWhisper),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 20,
-                        height: 20,
-                        decoration: BoxDecoration(
-                          color: isDone ? NeoColors.primary : NeoColors.surfaceContainer,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: isDone
-                            ? const Icon(Icons.check, size: 14, color: Colors.white)
-                            : null,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: NeoColors.surfaceContainerLowest,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: NeoColors.borderWhisper),
+                ),
+                child: Row(
+                  children: [
+                    InkWell(
+                      onTap: () => _toggleSubtaskDone(ticket, sub, project),
+                      borderRadius: const BorderRadius.horizontal(
+                        left: Radius.circular(12),
                       ),
-                      const SizedBox(width: NeoSpacing.spaceSm),
-                      Expanded(
-                        child: Text(
-                          sub.title,
-                          style: NeoTypography.bodyMd.copyWith(
-                            decoration: isDone ? TextDecoration.lineThrough : null,
-                            color: isDone ? NeoColors.onSurfaceVariant : NeoColors.primary,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: NeoSpacing.spaceSm,
+                          vertical: 10,
+                        ),
+                        child: Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            color: isDone
+                                ? NeoColors.primary
+                                : NeoColors.surfaceContainer,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: isDone
+                              ? const Icon(Icons.check,
+                                  size: 14, color: Colors.white)
+                              : null,
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => _openSubtask(sub),
+                        borderRadius: const BorderRadius.horizontal(
+                          right: Radius.circular(12),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.only(
+                            top: 10,
+                            bottom: 10,
+                            right: NeoSpacing.spaceSm,
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  sub.title,
+                                  style: NeoTypography.bodyMd.copyWith(
+                                    decoration: isDone
+                                        ? TextDecoration.lineThrough
+                                        : null,
+                                    color: isDone
+                                        ? NeoColors.onSurfaceVariant
+                                        : NeoColors.primary,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(
+                                Icons.chevron_right,
+                                size: 18,
+                                color: NeoColors.muted,
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             );

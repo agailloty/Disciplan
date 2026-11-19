@@ -168,5 +168,69 @@ void main() {
       expect(find.text('1 mois'), findsOneWidget);
       expect(find.text('Créer un sprint'), findsOneWidget);
     });
+
+    testWidgets('CreateSprintModal renders without overflow on narrow mobile screen',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 740));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final backlogTicket = TicketDto(
+        id: 't-1',
+        projectId: 'p1',
+        projectKey: 'DISC',
+        ticketNumber: 12,
+        ticketRef: 'DISC-12',
+        title: 'Optimiser la création de sprint sur mobile',
+        type: TicketType.task,
+        priority: CardPriority.high,
+        storyPoints: 3,
+        status: const TicketStatusDto(
+          id: 's1',
+          projectId: 'p1',
+          name: 'À faire',
+          color: '#3B82F6',
+          order: 0,
+          category: StatusCategory.backlog,
+        ),
+        reporterId: 'u1',
+        reporterName: 'Alexandre M.',
+        createdAt: DateTime.now(),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            projectBacklogProvider('p1').overrideWith((ref) async => [backlogTicket]),
+            projectSprintsProvider('p1').overrideWith((ref) async => []),
+          ],
+          child: MaterialApp(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('fr'),
+            theme: NeoTheme.lightTheme,
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    onPressed: () =>
+                        CreateSprintModal.show(context, projectId: 'p1'),
+                    child: const Text('OPEN_SPRINT'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OPEN_SPRINT'));
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Créer et planifier un cycle'), findsOneWidget);
+      expect(find.text('Créer un sprint'), findsOneWidget);
+      expect(find.text('Annuler'), findsOneWidget);
+    });
   });
 }

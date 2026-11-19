@@ -70,31 +70,72 @@ final dashboardStatusFilterProvider =
   DashboardStatusFilterNotifier.new,
 );
 
-/// Tickets assigned to me, restricted to the configured status categories.
+/// Project IDs selected in the "My tickets" section of the dashboard.
+/// An empty set means all projects are included; persisted in SharedPreferences
+/// so the user's configuration survives restarts.
+class DashboardProjectFilterNotifier extends Notifier<Set<String>> {
+  static const String _storageKey = 'dashboard.myTickets.projectIds';
+
+  bool _loaded = false;
+
+  @override
+  Set<String> build() => <String>{};
+
+  Future<void> load() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final stored = prefs.getStringList(_storageKey);
+      if (stored == null) return;
+      state = stored.where((id) => id.isNotEmpty).toSet();
+    } catch (_) {
+      // Preferences unavailable: keep default (all projects).
+    }
+  }
+
+  void toggle(String projectId) {
+    final next = Set<String>.from(state);
+    if (!next.add(projectId)) {
+      next.remove(projectId);
+    }
+    state = next;
+    _persist();
+  }
+
+  void clear() {
+    if (state.isEmpty) return;
+    state = <String>{};
+    _persist();
+  }
+
+  Future<void> _persist() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_storageKey, state.toList());
+    } catch (_) {
+      // Persistence is best-effort.
+    }
+  }
+}
+
+final dashboardProjectFilterProvider =
+    NotifierProvider<DashboardProjectFilterNotifier, Set<String>>(
+  DashboardProjectFilterNotifier.new,
+);
+
+/// Tickets assigned to me, restricted to the configured status categories
+/// and (when non-empty) selected projects.
 final dashboardMyTicketsProvider = Provider<List<TicketDto>>((ref) {
   final tasks = ref.watch(myTasksProvider).asData?.value ?? const [];
   final categories = ref.watch(dashboardStatusFilterProvider);
-  return tasks
-      .where((t) => categories.contains(t.status.category))
-      .toList();
-});
-
-
-/// Provider spécifique pour le widget d état des tickets.
-/// Retourne une map avec les tickets groupés par catégorie (inProgress et backlog).
-final ticketStatusWidgetProvider = Provider<Map<String, List<TicketDto>>>((ref) {
-  final tasks = ref.watch(myTasksProvider).asData?.value ?? const [];
-  
-  final inProgress = tasks
-      .where((t) => t.status.category == StatusCategory.inProgress)
-      .toList();
-  
-  final backlog = tasks
-      .where((t) => t.status.category == StatusCategory.backlog)
-      .toList();
-  
-  return {
-    "inProgress": inProgress,
-    "backlog": backlog,
-  };
+  final selectedProjectIds = ref.watch(dashboardProjectFilterProvider);
+  return tasks.where((t) {
+    if (!categories.contains(t.status.category)) return false;
+    if (selectedProjectIds.isNotEmpty &&
+        !selectedProjectIds.contains(t.projectId)) {
+      return false;
+    }
+    return true;
+  }).toList();
 });

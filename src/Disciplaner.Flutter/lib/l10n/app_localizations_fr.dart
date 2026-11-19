@@ -142,11 +142,14 @@ class AppLocalizationsFr extends AppLocalizations {
   String get dashboardStatusFilterTooltip => 'Statuts affichés';
 
   @override
-  String get dashboardTicketStatusOverview => 'Aperçu des tickets';
+  String get dashboardProjectFilterTooltip => 'Projets';
+
+  @override
+  String get dashboardAllProjects => 'Tous les projets';
 
   @override
   String get dashboardNoTickets =>
-      'Aucun ticket ne correspond aux statuts sélectionnés.';
+      'Aucun ticket ne correspond aux filtres sélectionnés.';
 
   @override
   String get boardCreateTitle => 'Nouveau tableau';

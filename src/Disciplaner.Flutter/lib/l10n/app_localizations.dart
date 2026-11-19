@@ -356,16 +356,22 @@ abstract class AppLocalizations {
   /// **'Statuts affichés'**
   String get dashboardStatusFilterTooltip;
 
-  /// No description provided for @dashboardTicketStatusOverview.
+  /// No description provided for @dashboardProjectFilterTooltip.
   ///
   /// In fr, this message translates to:
-  /// **'Aperçu des tickets'**
-  String get dashboardTicketStatusOverview;
+  /// **'Projets'**
+  String get dashboardProjectFilterTooltip;
+
+  /// No description provided for @dashboardAllProjects.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tous les projets'**
+  String get dashboardAllProjects;
 
   /// No description provided for @dashboardNoTickets.
   ///
   /// In fr, this message translates to:
-  /// **'Aucun ticket ne correspond aux statuts sélectionnés.'**
+  /// **'Aucun ticket ne correspond aux filtres sélectionnés.'**
   String get dashboardNoTickets;
 
   /// No description provided for @boardCreateTitle.

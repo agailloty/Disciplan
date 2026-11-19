@@ -22,6 +22,7 @@ import 'package:disciplaner_flutter/features/sprints/presentation/sprint_provide
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../ticket_providers.dart';
 import 'attachment_panel.dart';
@@ -1026,6 +1027,10 @@ class _SplitInspectorPanelState extends ConsumerState<SplitInspectorPanel>
     );
   }
 
+  void _openSubtask(TicketDto subtask) {
+    GoRouter.maybeOf(context)?.push('/tickets/${subtask.ticketRef}');
+  }
+
   Widget _buildSubtasksSection(TicketDto ticket, ProjectDetailDto? project) {
     final l10n = context.l10n;
     final subtasksAsync = ref.watch(ticketSubtasksProvider(ticket));
@@ -1086,6 +1091,7 @@ class _SplitInspectorPanelState extends ConsumerState<SplitInspectorPanel>
                 sub,
                 sub.status.category == StatusCategory.done,
                 onToggle: () => _toggleSubtaskDone(ticket, sub, project),
+                onOpen: () => _openSubtask(sub),
               ),
             ),
           ] else ...[
@@ -1133,6 +1139,7 @@ class _SplitInspectorPanelState extends ConsumerState<SplitInspectorPanel>
     TicketDto subtask,
     bool isDone, {
     required VoidCallback onToggle,
+    required VoidCallback onOpen,
   }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
@@ -1150,11 +1157,32 @@ class _SplitInspectorPanelState extends ConsumerState<SplitInspectorPanel>
           ),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              subtask.title,
-              style: NeoTypography.bodySm.copyWith(
-                decoration: isDone ? TextDecoration.lineThrough : null,
-                color: isDone ? NeoColors.onSurfaceVariant : NeoColors.primary,
+            child: InkWell(
+              onTap: onOpen,
+              borderRadius: NeoSpacing.roundedSm,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        subtask.title,
+                        style: NeoTypography.bodySm.copyWith(
+                          decoration: isDone ? TextDecoration.lineThrough : null,
+                          color: isDone
+                              ? NeoColors.onSurfaceVariant
+                              : NeoColors.primary,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.chevron_right,
+                      size: 16,
+                      color: NeoColors.muted,
+                    ),
+                  ],
+                ),
               ),
             ),
           ),

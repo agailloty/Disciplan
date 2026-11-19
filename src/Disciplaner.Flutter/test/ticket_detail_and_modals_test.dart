@@ -15,6 +15,7 @@ import 'package:disciplaner_flutter/features/tickets/presentation/widgets/split_
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:disciplaner_flutter/l10n/app_localizations.dart';
 
@@ -440,6 +441,143 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
 
       expect(find.byType(FilePreviewDialog), findsNothing);
+    });
+  });
+
+  group('Subtask title navigation', () {
+    final subtaskTicket = TicketDto(
+      id: 'ticket-15',
+      projectId: 'proj-1',
+      projectKey: 'DISC',
+      ticketNumber: 15,
+      ticketRef: 'DISC-15',
+      parentTicketId: 'ticket-14',
+      title: 'Exporter les fichiers haute définition',
+      type: TicketType.subtask,
+      priority: CardPriority.medium,
+      status: const TicketStatusDto(
+        id: 'status-0',
+        projectId: 'proj-1',
+        name: 'À faire',
+        color: '#3B82F6',
+        order: 0,
+        category: StatusCategory.backlog,
+      ),
+      reporterId: 'user-1',
+      reporterName: 'Alexandre M.',
+      createdAt: DateTime(2025, 5, 11),
+      labels: const [],
+    );
+
+    testWidgets('Clicking a subtask title in SplitInspectorPanel navigates to its ticket page',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      String? navigatedRef;
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => const Scaffold(
+              body: SplitInspectorPanel(ticketId: 'ticket-14'),
+            ),
+          ),
+          GoRoute(
+            path: '/tickets/:ref',
+            builder: (context, state) {
+              navigatedRef = state.pathParameters['ref'];
+              return Scaffold(body: Text('TARGET:$navigatedRef'));
+            },
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ticketDetailProvider('ticket-14').overrideWith((ref) async => sampleTicket),
+            projectBacklogProvider('proj-1').overrideWith((ref) async => [sampleTicket, subtaskTicket]),
+            ticketCommentsProvider('ticket-14').overrideWith((ref) async => const []),
+            ticketAttachmentsProvider('ticket-14').overrideWith((ref) async => const []),
+            ticketHistoryProvider('ticket-14').overrideWith((ref) async => const []),
+          ],
+          child: MaterialApp.router(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('fr'),
+            theme: NeoTheme.lightTheme,
+            routerConfig: router,
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      final subtaskFinder = find.text('Exporter les fichiers haute définition');
+      await tester.ensureVisible(subtaskFinder);
+      await tester.tap(subtaskFinder);
+      await tester.pumpAndSettle();
+
+      expect(navigatedRef, 'DISC-15');
+      expect(find.text('TARGET:DISC-15'), findsOneWidget);
+    });
+
+    testWidgets('Clicking a subtask title in MobileTicketDetailSheet navigates to its ticket page',
+        (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      String? navigatedRef;
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (context, state) => const Scaffold(
+              body: MobileTicketDetailSheet(ticketId: 'ticket-14'),
+            ),
+          ),
+          GoRoute(
+            path: '/tickets/:ref',
+            builder: (context, state) {
+              navigatedRef = state.pathParameters['ref'];
+              return Scaffold(body: Text('TARGET:$navigatedRef'));
+            },
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            ticketDetailProvider('ticket-14').overrideWith((ref) async => sampleTicket),
+            projectBacklogProvider('proj-1').overrideWith((ref) async => [sampleTicket, subtaskTicket]),
+            ticketCommentsProvider('ticket-14').overrideWith((ref) async => const []),
+            ticketAttachmentsProvider('ticket-14').overrideWith((ref) async => const []),
+            ticketHistoryProvider('ticket-14').overrideWith((ref) async => const []),
+          ],
+          child: MaterialApp.router(
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('fr'),
+            theme: NeoTheme.lightTheme,
+            routerConfig: router,
+          ),
+        ),
+      );
+
+      await tester.pumpAndSettle();
+
+      await tester.drag(find.byType(ListView).first, const Offset(0, -400));
+      await tester.pumpAndSettle();
+
+      final subtaskFinder = find.text('Exporter les fichiers haute définition');
+      expect(subtaskFinder, findsOneWidget);
+      await tester.tap(subtaskFinder);
+      await tester.pumpAndSettle();
+
+      expect(navigatedRef, 'DISC-15');
+      expect(find.text('TARGET:DISC-15'), findsOneWidget);
     });
   });
 }

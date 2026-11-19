@@ -18,7 +18,6 @@ import 'package:disciplaner_flutter/features/tickets/presentation/ticket_provide
 import 'package:disciplaner_flutter/features/tickets/presentation/widgets/dense_ticket_row.dart';
 import 'package:disciplaner_flutter/features/tickets/presentation/widgets/mobile_ticket_detail_sheet.dart';
 import 'package:disciplaner_flutter/features/tickets/presentation/widgets/split_inspector_panel.dart';
-import 'package:disciplaner_flutter/features/dashboard/presentation/widgets/ticket_status_widget.dart';
 
 /// Home dashboard (VS Code welcome page style): one summary rectangle per
 /// project, then a flat list of the tickets assigned to me filtered by the
@@ -31,12 +30,15 @@ class DashboardScreen extends ConsumerStatefulWidget {
 }
 
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
+  static const String _allProjectsSentinel = '__ALL_PROJECTS__';
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         ref.read(dashboardStatusFilterProvider.notifier).load();
+        ref.read(dashboardProjectFilterProvider.notifier).load();
       }
     });
   }
@@ -50,6 +52,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final projects = projectsAsync.asData?.value ?? const <ProjectSummaryDto>[];
     final tickets = ref.watch(dashboardMyTicketsProvider);
     final categories = ref.watch(dashboardStatusFilterProvider);
+    final selectedProjectIds = ref.watch(dashboardProjectFilterProvider);
     final selectedDetailId = ref.watch(selectedTicketDetailIdProvider);
     final screenWidth = MediaQuery.of(context).size.width;
     final isDesktop = screenWidth >= NeoSpacing.mobileBreakpoint;
@@ -138,27 +141,24 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
           const SizedBox(height: NeoSpacing.spaceLg),
 
-          // 3. Ticket Status Widget - Quick view for in-progress and backlog tickets
-          TicketStatusWidget(
-            showInProgress: categories.contains(StatusCategory.inProgress),
-            showBacklog: categories.contains(StatusCategory.backlog),
-            maxItems: 5,
-            onTap: () {},
-          ),
-          const SizedBox(height: NeoSpacing.spaceLg),
-
-          // 3. My assigned tickets, filtered by configured statuses
+          // 3. My assigned tickets, filtered by configured statuses and projects
           _DashboardSectionHeader(
             icon: Icons.check_circle_outline,
             title: l10n.dashboardMyTicketsSection,
             count: tickets.length,
-            trailing: _buildStatusFilterButton(l10n, categories),
+            trailing: Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                if (projects.isNotEmpty)
+                  _buildProjectFilterButton(l10n, projects, selectedProjectIds),
+                _buildStatusFilterButton(l10n, categories),
+              ],
+            ),
           ),
           const SizedBox(height: NeoSpacing.spaceSm),
           Text(
-            categories
-                .map((c) => c.localizedLabel(l10n))
-                .join(' • '),
+            _buildFilterSummaryText(l10n, categories, projects, selectedProjectIds),
             style: NeoTypography.labelSm.copyWith(color: NeoColors.muted),
           ),
           const SizedBox(height: NeoSpacing.spaceSm),
@@ -196,6 +196,149 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
         child: Text(
           l10n.dashboardNoProjects,
           style: NeoTypography.bodyMd.copyWith(color: NeoColors.muted),
+        ),
+      ),
+    );
+  }
+
+  String _buildFilterSummaryText(
+    AppLocalizations l10n,
+    Set<StatusCategory> categories,
+    List<ProjectSummaryDto> projects,
+    Set<String> selectedProjectIds,
+  ) {
+    final statusPart =
+        categories.map((c) => c.localizedLabel(l10n)).join(' • ');
+    if (selectedProjectIds.isEmpty) {
+      return statusPart;
+    }
+    final selectedNames = projects
+        .where((p) => selectedProjectIds.contains(p.id))
+        .map((p) => p.name)
+        .toList();
+    if (selectedNames.isEmpty) {
+      return statusPart;
+    }
+    return '$statusPart  —  ${selectedNames.join(', ')}';
+  }
+
+  Widget _buildProjectFilterButton(
+    AppLocalizations l10n,
+    List<ProjectSummaryDto> projects,
+    Set<String> selectedProjectIds,
+  ) {
+    final activeCount =
+        projects.where((p) => selectedProjectIds.contains(p.id)).length;
+    final hasFilter = activeCount > 0;
+
+    return PopupMenuButton<String>(
+      tooltip: l10n.dashboardProjectFilterTooltip,
+      shape: RoundedRectangleBorder(
+        borderRadius: NeoSpacing.roundedMd,
+        side: const BorderSide(color: NeoColors.borderWhisper),
+      ),
+      itemBuilder: (context) => [
+        PopupMenuItem<String>(
+          value: _allProjectsSentinel,
+          child: Row(
+            children: [
+              Icon(
+                selectedProjectIds.isEmpty
+                    ? Icons.check_box
+                    : Icons.check_box_outline_blank,
+                size: 16,
+                color: selectedProjectIds.isEmpty
+                    ? NeoColors.primary
+                    : NeoColors.muted,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                l10n.dashboardAllProjects,
+                style: NeoTypography.bodySm.copyWith(
+                  fontWeight: selectedProjectIds.isEmpty
+                      ? FontWeight.w600
+                      : FontWeight.w400,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(),
+        for (final project in projects)
+          PopupMenuItem<String>(
+            value: project.id,
+            child: Row(
+              children: [
+                Icon(
+                  selectedProjectIds.contains(project.id)
+                      ? Icons.check_box
+                      : Icons.check_box_outline_blank,
+                  size: 16,
+                  color: selectedProjectIds.contains(project.id)
+                      ? NeoColors.primary
+                      : NeoColors.muted,
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: NeoColors.kineticAmber.withValues(alpha: 0.16),
+                    borderRadius: NeoSpacing.roundedSm,
+                  ),
+                  child: Text(
+                    project.key,
+                    style: GoogleFonts.jetBrainsMono(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: NeoColors.secondary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    project.name,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      onSelected: (value) {
+        if (value == _allProjectsSentinel) {
+          ref.read(dashboardProjectFilterProvider.notifier).clear();
+        } else {
+          ref.read(dashboardProjectFilterProvider.notifier).toggle(value);
+        }
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+        decoration: BoxDecoration(
+          color: hasFilter
+              ? NeoColors.kineticAmber.withValues(alpha: 0.12)
+              : NeoColors.surfaceContainerLowest,
+          borderRadius: NeoSpacing.roundedSm,
+          border: Border.all(
+            color: hasFilter ? NeoColors.secondary : NeoColors.borderWhisper,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.folder_outlined, size: 13, color: NeoColors.secondary),
+            const SizedBox(width: 5),
+            Text(
+              hasFilter
+                  ? '${l10n.dashboardProjectFilterTooltip} ($activeCount)'
+                  : l10n.dashboardProjectFilterTooltip,
+              style: NeoTypography.labelSm.copyWith(
+                fontWeight: FontWeight.w600,
+                color: NeoColors.onSurface,
+              ),
+            ),
+          ],
         ),
       ),
     );
