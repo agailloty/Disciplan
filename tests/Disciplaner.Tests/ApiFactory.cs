@@ -18,6 +18,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     private const string TestKey = "synthetic-test-only-key-never-use-in-production-123456";
     private readonly string? _postgresBaseConnection;
     private readonly string? _postgresTestDatabaseName;
+    private McpFactory? _mcpFactory;
 
     public string Root { get; } = Path.Combine(Path.GetTempPath(), "Disciplaner.Tests", Guid.NewGuid().ToString("N"));
 
@@ -82,8 +83,17 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         return client;
     }
 
+    public McpFactory Mcp => _mcpFactory ??= new McpFactory(this);
+
+    public HttpClient CreateMcpClient(string? bearerToken = null) => Mcp.CreateMcpClient(bearerToken);
+
     protected override void Dispose(bool disposing)
     {
+        if (disposing)
+        {
+            _mcpFactory?.Dispose();
+            _mcpFactory = null;
+        }
         base.Dispose(disposing);
         // Root is a unique directory created by this fixture, never a configured application path.
         if (disposing && Directory.Exists(Root)) Directory.Delete(Root, recursive: true);

@@ -31,9 +31,7 @@ public class McpServerPromptsTests
         var raw = payload.RootElement.GetProperty("token").GetString();
         Assert.StartsWith(McpTokenSecurity.RawPrefix, raw);
 
-        var client = factory.CreateClient(new WebApplicationFactoryClientOptions
-            { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", raw);
+        var client = factory.CreateMcpClient(raw);
 
         using var init = await RpcAsync(client, InitializeRequest);
         Assert.Equal(HttpStatusCode.OK, init.StatusCode);

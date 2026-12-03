@@ -1,15 +1,16 @@
 using System.Security.Claims;
+using Disciplaner.Application.Mcp;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Disciplaner.Mcp.OAuth;
+namespace Disciplaner.Web.Server.Controllers;
 
 /// <summary>
 /// Management of the current user's granted OAuth 2.1 client authorizations (JWT-authenticated REST API).
 /// </summary>
 [ApiController]
-[Authorize]
+[Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
 public sealed class McpOAuthAuthorizationsController : ControllerBase
 {
     private readonly McpOAuthService _oauth;

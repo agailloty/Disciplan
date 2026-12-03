@@ -2,6 +2,8 @@ services:
   disciplaner:
     # Single container serving both the REST API (for the web, mobile and
     # desktop clients) and the Flutter web front from the same origin.
+    # Does NOT expose /mcp — the MCP server runs in its own isolated container
+    # (opt-in via `docker compose --profile mcp up -d` or standalone via `compose.mcp.yml`).
     # No PostgreSQL service is configured in this compose file: if DATABASE_URL
     # and ConnectionStrings__Postgres are omitted, the API automatically falls
     # back to a local SQLite database persisted in /data/disciplaner.db.
@@ -26,8 +28,34 @@ services:
       # (e.g. Neon, Supabase, AWS RDS, Azure, Scaleway). Leave empty to fallback to SQLite.
       DATABASE_URL: "${DATABASE_URL:-}"
       ConnectionStrings__Postgres: "${POSTGRES_CONNECTION_STRING:-}"
+      # Optional: disable backend MCP API support completely if you never deploy MCP,
+      # or set a shared secret that the standalone MCP container must present.
+      Mcp__Enabled: "${MCP_BACKEND_ENABLED:-true}"
+      Mcp__InternalSecret: "${MCP_INTERNAL_SECRET:-}"
       # Uncomment if a reverse proxy terminates TLS upstream
       # ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+
+  disciplaner-mcp:
+    # Optional dedicated MCP server container (start with: docker compose --profile mcp up -d).
+    # Talks to the backend over the internal Docker network with zero DB/JWT access.
+    profiles: ["mcp"]
+    build:
+      context: .
+      dockerfile: Dockerfile.mcp
+    image: disciplaner-mcp:local
+    # image: ghcr.io/agailloty/disciplan-mcp:latest
+    restart: unless-stopped
+    depends_on:
+      - disciplaner
+    ports:
+      - "${MCP_PORT:-8081}:8080"
+    environment:
+      Mcp__BackendUrl: "${DISCIPLAN_BACKEND_URL:-http://disciplaner:8080}"
+      Mcp__PublicBaseUrl: "${MCP_PUBLIC_BASE_URL:-}"
+      Mcp__FrontendBaseUrl: "${DISCIPLAN_PUBLIC_URL:-}"
+      Mcp__InternalSecret: "${MCP_INTERNAL_SECRET:-}"
+      Mcp__RateLimitPerMinute: "${MCP_RATE_LIMIT_PER_MINUTE:-60}"
+      Mcp__MaxBatchTickets: "${MCP_MAX_BATCH_TICKETS:-50}"
 
 volumes:
   disciplaner-data:

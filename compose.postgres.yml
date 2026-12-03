@@ -17,6 +17,7 @@ services:
   disciplaner:
     # Single container serving both the REST API and the Flutter web front,
     # connected to the dedicated PostgreSQL 17 service above.
+    # Does NOT expose /mcp — use `--profile mcp` or `compose.mcp.yml` to deploy MCP separately.
     build: .
     image: disciplaner:local
     # image: ghcr.io/agailloty/disciplan:latest
@@ -38,10 +39,33 @@ services:
       # If omitted, the app opens the /setup wizard on first run.
       AdminSeed__Email: "${ADMIN_EMAIL:-}"
       AdminSeed__Password: "${ADMIN_PASSWORD:-}"
+      Mcp__Enabled: "${MCP_BACKEND_ENABLED:-true}"
+      Mcp__InternalSecret: "${MCP_INTERNAL_SECRET:-}"
       # Uncomment if a reverse proxy terminates TLS upstream
       # ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
+
+  disciplaner-mcp:
+    # Optional dedicated MCP server container (start with: docker compose -f compose.postgres.yml --profile mcp up -d).
+    # Talks to the backend over the internal Docker network with zero DB/JWT access.
+    profiles: ["mcp"]
+    build:
+      context: .
+      dockerfile: Dockerfile.mcp
+    image: disciplaner-mcp:local
+    # image: ghcr.io/agailloty/disciplan-mcp:latest
+    restart: unless-stopped
+    depends_on:
+      - disciplaner
+    ports:
+      - "${MCP_PORT:-8081}:8080"
+    environment:
+      Mcp__BackendUrl: "${DISCIPLAN_BACKEND_URL:-http://disciplaner:8080}"
+      Mcp__PublicBaseUrl: "${MCP_PUBLIC_BASE_URL:-}"
+      Mcp__FrontendBaseUrl: "${DISCIPLAN_PUBLIC_URL:-}"
+      Mcp__InternalSecret: "${MCP_INTERNAL_SECRET:-}"
+      Mcp__RateLimitPerMinute: "${MCP_RATE_LIMIT_PER_MINUTE:-60}"
+      Mcp__MaxBatchTickets: "${MCP_MAX_BATCH_TICKETS:-50}"
 
 volumes:
   disciplaner-pgdata:
   disciplaner-data:
-

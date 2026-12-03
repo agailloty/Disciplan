@@ -1,12 +1,10 @@
-using System.Net;
-using System.Security.Claims;
 using System.Text;
-using Disciplaner.Application.Interfaces;
+using Disciplaner.Application.Mcp;
 using Disciplaner.Domain.Common;
+using Disciplaner.Mcp.Backend;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Disciplaner.Mcp.OAuth;
@@ -61,15 +59,15 @@ public static class McpOAuthEndpoints
         app.MapGet(OpenIdConfigurationPath, handleServerMetadata);
 
         // ── 3. RFC 7591 Dynamic Client Registration ──────────────────────────────
-        app.MapPost(RegisterPath, async (HttpRequest request, McpOAuthService oauth, CancellationToken ct) =>
+        app.MapPost(RegisterPath, async (HttpRequest request, BackendApiClient backend, CancellationToken ct) =>
         {
             var body = await request.ReadFromJsonAsync<McpOAuthModels.ClientRegistrationRequest>(cancellationToken: ct);
             if (body is null)
                 return Results.BadRequest(new McpOAuthModels.OAuthErrorResponse("invalid_request", "Missing request body."));
 
-            var (response, error) = await oauth.RegisterClientAsync(body, ct);
-            if (error != null)
-                return Results.BadRequest(new McpOAuthModels.OAuthErrorResponse("invalid_client_metadata", error));
+            var (response, error, _) = await backend.RegisterClientAsync(body, ct);
+            if (error is not null)
+                return Results.BadRequest(error);
 
             return Results.Json(response, statusCode: StatusCodes.Status201Created);
         });
@@ -77,7 +75,7 @@ public static class McpOAuthEndpoints
         // ── 4. RFC 6749 Authorization Endpoint (GET) ─────────────────────────────
         app.MapGet(AuthorizePath, async (
             HttpRequest request,
-            McpOAuthService oauth,
+            BackendApiClient backend,
             CancellationToken ct) =>
         {
             var clientId = request.Query["client_id"].ToString();
@@ -88,37 +86,36 @@ public static class McpOAuthEndpoints
             var scope = request.Query["scope"].ToString();
             var state = request.Query["state"].ToString();
 
-            var (client, normalizedScope, error, errorDesc) = await oauth.ValidateAuthorizeRequestAsync(
-                clientId, redirectUri, responseType, codeChallenge, codeChallengeMethod, scope, ct);
+            var validation = await backend.ValidateAuthorizeAsync(
+                new McpOAuthModels.AuthorizeValidateRequest(
+                    clientId, redirectUri, responseType, codeChallenge, codeChallengeMethod, scope),
+                ct);
 
-            if (error != null)
+            if (!validation.Valid)
             {
-                if (client != null && !string.IsNullOrWhiteSpace(redirectUri) && client.HasRedirectUri(redirectUri))
+                if (validation.CanRedirectOnError)
                 {
                     var redirect = BuildRedirectUrl(redirectUri, [
-                        ("error", error),
-                        ("error_description", errorDesc ?? error),
+                        ("error", validation.Error),
+                        ("error_description", validation.ErrorDescription ?? validation.Error),
                         ("state", state)
                     ]);
                     return Results.Redirect(redirect);
                 }
 
-                return Results.BadRequest(new McpOAuthModels.OAuthErrorResponse(error, errorDesc));
+                return Results.BadRequest(new McpOAuthModels.OAuthErrorResponse(
+                    validation.Error ?? "invalid_request", validation.ErrorDescription));
             }
 
-            var userEmail = request.HttpContext.User.Identity?.IsAuthenticated == true
-                ? request.HttpContext.User.FindFirstValue(ClaimTypes.Email) ?? request.HttpContext.User.Identity.Name
-                : null;
-
             var html = McpOAuthConsentPage.Render(
-                clientName: client!.ClientName,
-                scope: normalizedScope!,
+                clientName: validation.ClientName!,
+                scope: validation.NormalizedScope!,
                 redirectUri: redirectUri,
                 state: state,
-                clientId: client.ClientId,
+                clientId: validation.ClientId!,
                 codeChallenge: codeChallenge,
                 codeChallengeMethod: string.IsNullOrWhiteSpace(codeChallengeMethod) ? "S256" : codeChallengeMethod,
-                currentUserEmail: userEmail);
+                currentUserEmail: null);
 
             return Results.Content(html, "text/html; charset=utf-8", Encoding.UTF8);
         });
@@ -126,8 +123,7 @@ public static class McpOAuthEndpoints
         // ── 5. RFC 6749 Authorization Endpoint (POST) ────────────────────────────
         app.MapPost(AuthorizePath, async (
             HttpRequest request,
-            McpOAuthService oauth,
-            IServiceProvider sp,
+            BackendApiClient backend,
             CancellationToken ct) =>
         {
             var form = await request.ReadFormAsync(ct);
@@ -141,24 +137,27 @@ public static class McpOAuthEndpoints
             var email = form["email"].ToString();
             var password = form["password"].ToString();
 
-            var (client, normalizedScope, error, errorDesc) = await oauth.ValidateAuthorizeRequestAsync(
-                clientId, redirectUri, "code", codeChallenge, codeChallengeMethod, scope, ct);
-
-            if (error != null)
-            {
-                if (client != null && !string.IsNullOrWhiteSpace(redirectUri) && client.HasRedirectUri(redirectUri))
-                {
-                    return Results.Redirect(BuildRedirectUrl(redirectUri, [
-                        ("error", error),
-                        ("error_description", errorDesc ?? error),
-                        ("state", state)
-                    ]));
-                }
-                return Results.BadRequest(new McpOAuthModels.OAuthErrorResponse(error, errorDesc));
-            }
-
             if (string.Equals(action, "deny", StringComparison.OrdinalIgnoreCase))
             {
+                var validation = await backend.ValidateAuthorizeAsync(
+                    new McpOAuthModels.AuthorizeValidateRequest(
+                        clientId, redirectUri, "code", codeChallenge, codeChallengeMethod, scope),
+                    ct);
+
+                if (!validation.Valid)
+                {
+                    if (validation.CanRedirectOnError)
+                    {
+                        return Results.Redirect(BuildRedirectUrl(redirectUri, [
+                            ("error", validation.Error),
+                            ("error_description", validation.ErrorDescription ?? validation.Error),
+                            ("state", state)
+                        ]));
+                    }
+                    return Results.BadRequest(new McpOAuthModels.OAuthErrorResponse(
+                        validation.Error ?? "invalid_request", validation.ErrorDescription));
+                }
+
                 return Results.Redirect(BuildRedirectUrl(redirectUri, [
                     ("error", "access_denied"),
                     ("error_description", "The user denied the authorization request."),
@@ -166,65 +165,48 @@ public static class McpOAuthEndpoints
                 ]));
             }
 
-            string? userId = null;
-            if (request.HttpContext.User.Identity?.IsAuthenticated == true)
-            {
-                userId = request.HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
-                    ?? request.HttpContext.User.FindFirstValue("sub");
-            }
+            var approval = await backend.ApproveAuthorizeAsync(
+                new McpOAuthModels.AuthorizeApproveRequest(
+                    clientId, redirectUri, scope, codeChallenge, codeChallengeMethod, email, password),
+                ct);
 
-            if (string.IsNullOrEmpty(userId))
+            if (!approval.Approved)
             {
-                if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+                if (approval.InvalidCredentials)
                 {
                     var html = McpOAuthConsentPage.Render(
-                        clientName: client!.ClientName,
-                        scope: normalizedScope!,
+                        clientName: approval.ClientName!,
+                        scope: approval.NormalizedScope!,
                         redirectUri: redirectUri,
                         state: state,
-                        clientId: client.ClientId,
+                        clientId: approval.ClientId!,
                         codeChallenge: codeChallenge,
                         codeChallengeMethod: codeChallengeMethod,
-                        errorMessage: "Veuillez saisir votre adresse e-mail et mot de passe.");
+                        errorMessage: approval.ErrorDescription ?? "Identifiants invalides ou compte inactif.");
                     return Results.Content(html, "text/html; charset=utf-8", Encoding.UTF8);
                 }
 
-                var authService = sp.GetRequiredService<IUserAuthenticationService>();
-                var (success, validUserId, authError) = await authService.ValidateCredentialsAsync(email, password, ct);
-                if (!success || string.IsNullOrEmpty(validUserId))
+                if (approval.CanRedirectOnError)
                 {
-                    var html = McpOAuthConsentPage.Render(
-                        clientName: client!.ClientName,
-                        scope: normalizedScope!,
-                        redirectUri: redirectUri,
-                        state: state,
-                        clientId: client.ClientId,
-                        codeChallenge: codeChallenge,
-                        codeChallengeMethod: codeChallengeMethod,
-                        errorMessage: "Identifiants invalides ou compte inactif.");
-                    return Results.Content(html, "text/html; charset=utf-8", Encoding.UTF8);
+                    return Results.Redirect(BuildRedirectUrl(redirectUri, [
+                        ("error", approval.Error),
+                        ("error_description", approval.ErrorDescription ?? approval.Error),
+                        ("state", state)
+                    ]));
                 }
 
-                userId = validUserId;
+                return Results.BadRequest(new McpOAuthModels.OAuthErrorResponse(
+                    approval.Error ?? "invalid_request", approval.ErrorDescription));
             }
-
-            var authCode = await oauth.CreateAuthorizationCodeAsync(
-                clientId: client!.ClientId,
-                userId: userId!,
-                redirectUri: redirectUri,
-                scope: normalizedScope!,
-                codeChallenge: codeChallenge,
-                codeChallengeMethod: string.IsNullOrWhiteSpace(codeChallengeMethod) ? "S256" : codeChallengeMethod,
-                ct: ct);
 
             return Results.Redirect(BuildRedirectUrl(redirectUri, [
-                ("code", authCode),
+                ("code", approval.Code),
                 ("state", state)
             ]));
         });
 
         // ── 6. RFC 6749 Token Endpoint (POST) ────────────────────────────────────
-        app.MapPost(TokenPath, async (HttpRequest request, McpOAuthService oauth, CancellationToken ct) =>
+        app.MapPost(TokenPath, async (HttpRequest request, BackendApiClient backend, CancellationToken ct) =>
         {
             string? grantType = null;
             string? clientId = null;
@@ -235,7 +217,6 @@ public static class McpOAuthEndpoints
             string? refreshToken = null;
             string? scope = null;
 
-            // Extract HTTP Basic authentication if present
             var authHeader = request.Headers.Authorization.ToString();
             if (authHeader.StartsWith("Basic ", StringComparison.OrdinalIgnoreCase))
             {
@@ -287,35 +268,19 @@ public static class McpOAuthEndpoints
                 }
             }
 
-            if (string.Equals(grantType, "authorization_code", StringComparison.Ordinal))
-            {
-                var (response, error, errorDesc) = await oauth.ExchangeAuthorizationCodeAsync(
-                    clientId, clientSecret, code, redirectUri, codeVerifier, ct);
+            var (response, error, _) = await backend.ExchangeTokenAsync(
+                new McpOAuthModels.TokenExchangeRequest(
+                    grantType, clientId, clientSecret, code, redirectUri, codeVerifier, refreshToken, scope),
+                ct);
 
-                if (error != null)
-                    return Results.BadRequest(new McpOAuthModels.OAuthErrorResponse(error, errorDesc));
+            if (error is not null)
+                return Results.BadRequest(error);
 
-                return Results.Ok(response);
-            }
-
-            if (string.Equals(grantType, "refresh_token", StringComparison.Ordinal))
-            {
-                var (response, error, errorDesc) = await oauth.RefreshTokenAsync(
-                    clientId, clientSecret, refreshToken, scope, ct);
-
-                if (error != null)
-                    return Results.BadRequest(new McpOAuthModels.OAuthErrorResponse(error, errorDesc));
-
-                return Results.Ok(response);
-            }
-
-            return Results.BadRequest(new McpOAuthModels.OAuthErrorResponse(
-                "unsupported_grant_type",
-                $"Grant type '{grantType}' is not supported. Supported: 'authorization_code', 'refresh_token'."));
+            return Results.Ok(response);
         });
 
         // ── 7. RFC 7009 Token Revocation Endpoint (POST) ─────────────────────────
-        app.MapPost(RevokePath, async (HttpRequest request, McpOAuthService oauth, CancellationToken ct) =>
+        app.MapPost(RevokePath, async (HttpRequest request, BackendApiClient backend, CancellationToken ct) =>
         {
             string? token = null;
             string? tokenTypeHint = null;
@@ -359,7 +324,9 @@ public static class McpOAuthEndpoints
                 catch { }
             }
 
-            await oauth.RevokeTokenAsync(clientId, clientSecret, token, tokenTypeHint, ct);
+            await backend.RevokeTokenAsync(
+                new McpOAuthModels.RevokeTokenRequest(clientId, clientSecret, token, tokenTypeHint),
+                ct);
             return Results.Ok();
         });
 

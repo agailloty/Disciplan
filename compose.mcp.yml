@@ -1,0 +1,32 @@
+services:
+  disciplaner-mcp:
+    # Standalone Disciplaner MCP server container.
+    # Holds NO database credentials and NO JWT secret: it talks exclusively to
+    # the Disciplaner backend API over HTTP(S), forwarding each caller's PAT or
+    # OAuth 2.1 access token.
+    build:
+      context: .
+      dockerfile: Dockerfile.mcp
+    image: disciplaner-mcp:local
+    # image: ghcr.io/agailloty/disciplan-mcp:latest
+    restart: unless-stopped
+    ports:
+      - "${MCP_PORT:-8081}:8080"
+    environment:
+      # Required: URL of the Disciplaner backend API (internal or external).
+      # Examples: https://disciplan.example.com or http://host.docker.internal:8080
+      Mcp__BackendUrl: "${DISCIPLAN_BACKEND_URL:?Set DISCIPLAN_BACKEND_URL in .env (e.g. https://disciplan.example.com)}"
+      # Optional: public URL of this MCP server (for OAuth 2.1 discovery metadata
+      # behind a reverse proxy, e.g. https://mcp.example.com).
+      Mcp__PublicBaseUrl: "${MCP_PUBLIC_BASE_URL:-}"
+      # Optional: public URL of the Disciplaner web UI used in ticket deep links
+      # returned by MCP tools (defaults to BackendUrl if unset).
+      Mcp__FrontendBaseUrl: "${DISCIPLAN_PUBLIC_URL:-}"
+      # Optional: shared secret matching Mcp__InternalSecret on the backend to
+      # restrict /api/mcp/* calls to this MCP server instance.
+      Mcp__InternalSecret: "${MCP_INTERNAL_SECRET:-}"
+      # Optional tuning
+      Mcp__RateLimitPerMinute: "${MCP_RATE_LIMIT_PER_MINUTE:-60}"
+      Mcp__MaxBatchTickets: "${MCP_MAX_BATCH_TICKETS:-50}"
+      # Forwarded headers are enabled by default (disable if exposed directly without proxy)
+      # ForwardedHeaders__Enabled: "false"

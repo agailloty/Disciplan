@@ -3,7 +3,7 @@ using Disciplaner.Domain.Common;
 using Disciplaner.Domain.Entities;
 using Disciplaner.Domain.Interfaces;
 
-namespace Disciplaner.Mcp.McpAuth;
+namespace Disciplaner.Application.Mcp;
 
 /// <summary>
 /// Management of MCP personal access tokens: creation (raw value shown once),

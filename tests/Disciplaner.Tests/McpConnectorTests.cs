@@ -6,7 +6,7 @@ using System.Text.Json;
 using Disciplaner.Domain.Common;
 using Disciplaner.Domain.Entities;
 using Disciplaner.Infrastructure.Data;
-using Disciplaner.Mcp.McpAuth;
+using Disciplaner.Web.Server.Identity;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,15 +71,7 @@ public class McpConnectorTests
     }
 
     private static HttpClient ClientWithPat(ApiFactory factory, string rawToken)
-    {
-        var client = factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost"),
-            AllowAutoRedirect = false
-        });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", rawToken);
-        return client;
-    }
+        => factory.CreateMcpClient(rawToken);
 
     // ── /mcp handshake ──────────────────────────────────────────────────────
 
@@ -137,8 +129,7 @@ public class McpConnectorTests
         await factory.SeedAsync();
 
         // Anonymous
-        using var anonymous = factory.CreateClient(new WebApplicationFactoryClientOptions
-            { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using var anonymous = factory.CreateMcpClient();
         using var noAuth = await PostRpcAsync(anonymous, InitializeRequest);
         Assert.Equal(HttpStatusCode.Unauthorized, noAuth.StatusCode);
 
@@ -170,7 +161,9 @@ public class McpConnectorTests
         Assert.Equal(HttpStatusCode.OK, projects.StatusCode);
 
         // ...but must NOT be accepted on /mcp.
-        using var mcp = await PostRpcAsync(jwtClient, InitializeRequest);
+        var jwt = jwtClient.DefaultRequestHeaders.Authorization!.Parameter!;
+        using var mcpWithJwt = factory.CreateMcpClient(jwt);
+        using var mcp = await PostRpcAsync(mcpWithJwt, InitializeRequest);
         Assert.Equal(HttpStatusCode.Unauthorized, mcp.StatusCode);
     }
 
@@ -202,11 +195,9 @@ public class McpConnectorTests
         await factory.SeedAsync();
         var (_, raw) = await CreateTokenViaApiAsync(factory, "member");
 
-        using var disabled = factory.WithWebHostBuilder(
+        using var disabled = new McpFactory(factory,
             builder => builder.UseSetting("Mcp:Enabled", "false"));
-        using var client = disabled.CreateClient(new WebApplicationFactoryClientOptions
-            { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", raw);
+        using var client = disabled.CreateMcpClient(raw);
         using var response = await PostRpcAsync(client, InitializeRequest);
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -214,8 +205,7 @@ public class McpConnectorTests
     // ── Auth discovery (review fix C) ──────────────────────────────────────
 
     private static HttpClient AnonymousClient(ApiFactory factory) =>
-        factory.CreateClient(new WebApplicationFactoryClientOptions
-            { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        factory.CreateMcpClient();
 
     [Fact]
     public async Task Protected_resource_metadata_follows_rfc9728()
@@ -260,10 +250,9 @@ public class McpConnectorTests
         using var factory = new ApiFactory();
         await factory.SeedAsync();
 
-        using var disabled = factory.WithWebHostBuilder(
+        using var disabled = new McpFactory(factory,
             builder => builder.UseSetting("Mcp:Enabled", "false"));
-        using var client = disabled.CreateClient(new WebApplicationFactoryClientOptions
-            { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+        using var client = disabled.CreateMcpClient();
         using var response = await client.GetAsync("/.well-known/oauth-protected-resource");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

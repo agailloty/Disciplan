@@ -1,9 +1,8 @@
 using Disciplaner.Domain.Common;
 using Disciplaner.Domain.Entities;
 using Disciplaner.Domain.Interfaces;
-using Microsoft.Extensions.Logging;
 
-namespace Disciplaner.Mcp.OAuth;
+namespace Disciplaner.Application.Mcp;
 
 public sealed class McpOAuthService
 {
@@ -12,12 +11,10 @@ public sealed class McpOAuthService
     public static readonly TimeSpan AuthorizationCodeLifetime = TimeSpan.FromMinutes(5);
 
     private readonly IUnitOfWork _uow;
-    private readonly ILogger<McpOAuthService> _logger;
 
-    public McpOAuthService(IUnitOfWork uow, ILogger<McpOAuthService> logger)
+    public McpOAuthService(IUnitOfWork uow)
     {
         _uow = uow;
-        _logger = logger;
     }
 
     /// <summary>
@@ -301,7 +298,6 @@ public sealed class McpOAuthService
         if (string.IsNullOrWhiteSpace(tokenValue))
             return;
 
-        // If client credentials provided, verify client
         if (!string.IsNullOrWhiteSpace(clientId))
         {
             var client = await _uow.McpOAuth.GetClientByIdAsync(clientId, ct);

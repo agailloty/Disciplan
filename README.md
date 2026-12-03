@@ -23,6 +23,7 @@ Disciplaner.Application     ← Services, DTOs, mappings (MediatR-free CQRS-lite
 Disciplaner.Infrastructure  ← EF Core (PostgreSQL + SQLite fallback), ASP.NET Core Identity, repositories
 Disciplaner.Web/
   Server/                   ← ASP.NET Core 10 REST API (+ optional static host for the Flutter web build)
+Disciplaner.Mcp/            ← Standalone MCP HTTP server container (talks to the backend over HTTP, zero DB/JWT access)
 src/Disciplaner.Flutter/    ← Multiplatform Flutter client (Web, Desktop & Mobile)
 ```
 
@@ -158,6 +159,50 @@ JWT_SECRET_KEY=replace_with_a_random_string_of_at_least_48_characters
 ADMIN_EMAIL=admin@example.com
 ADMIN_PASSWORD=YourStr0ngPassword!
 ```
+
+### Standalone MCP Server (Docker)
+
+For security isolation, the MCP server is deployed as its **own Docker container** (`Dockerfile.mcp` / `ghcr.io/agailloty/disciplan-mcp`). It holds no database credentials and no JWT secret: it talks exclusively to the Disciplaner backend API over HTTP(S), forwarding each caller's PAT or OAuth 2.1 access token.
+
+#### Deploy separately (dedicated host / network)
+
+```bash
+# Using compose.mcp.yml (set DISCIPLAN_BACKEND_URL in .env)
+docker compose -f compose.mcp.yml up -d
+```
+
+Or with `docker run`:
+
+```bash
+docker build -f Dockerfile.mcp -t disciplaner-mcp:local .
+docker run -d \
+  --name disciplaner-mcp \
+  -p 8081:8080 \
+  -e Mcp__BackendUrl="https://disciplaner.my-domain.com" \
+  -e Mcp__PublicBaseUrl="https://mcp.my-domain.com" \
+  -e Mcp__FrontendBaseUrl="https://disciplaner.my-domain.com" \
+  -e Mcp__InternalSecret="<optional_shared_secret>" \
+  disciplaner-mcp:local
+```
+
+#### Opt-in alongside the main stack
+
+```bash
+# Default: starts only the main application (no MCP exposed)
+docker compose up -d
+
+# With MCP container on the internal Docker network (port 8081 by default)
+docker compose --profile mcp up -d
+```
+
+| MCP Variable | Required | Description |
+|---|---|---|
+| `Mcp__BackendUrl` / `DISCIPLAN_BACKEND_URL` | ✅ | Base URL of the Disciplaner backend API (e.g. `http://disciplaner:8080` or `https://disciplan.example.com`) |
+| `Mcp__PublicBaseUrl` / `MCP_PUBLIC_BASE_URL` | no | Public URL of the MCP server for OAuth 2.1 discovery metadata behind a reverse proxy |
+| `Mcp__FrontendBaseUrl` / `DISCIPLAN_PUBLIC_URL` | no | Public URL of the Disciplaner web UI used in ticket deep links |
+| `Mcp__InternalSecret` / `MCP_INTERNAL_SECRET` | no | Optional shared secret sent in `X-Mcp-Internal-Secret` to restrict backend `/api/mcp/*` endpoints |
+| `Mcp__RateLimitPerMinute` | no | Max MCP requests per user per minute (default: `60`) |
+| `Mcp__MaxBatchTickets` | no | Max tickets per `create_tickets` batch call (default: `50`) |
 
 ### Behind a reverse proxy (Nginx, Traefik…)
 

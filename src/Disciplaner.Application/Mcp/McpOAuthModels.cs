@@ -1,9 +1,10 @@
 using System.Text.Json.Serialization;
 
-namespace Disciplaner.Mcp.OAuth;
+namespace Disciplaner.Application.Mcp;
 
 /// <summary>
-/// DTOs for standard OAuth 2.1 protocol endpoints (RFC 6749, RFC 7591, RFC 7636, RFC 8414, RFC 9728).
+/// DTOs for standard OAuth 2.1 protocol endpoints (RFC 6749, RFC 7591, RFC 7636, RFC 8414, RFC 9728)
+/// and internal backend-to-MCP communication.
 /// </summary>
 public static class McpOAuthModels
 {
@@ -86,4 +87,65 @@ public static class McpOAuthModels
         DateTime AccessTokenExpiresAt,
         DateTime? LastUsedAt,
         DateTime? RevokedAt);
+
+    // ── Backend-to-MCP internal protocol DTOs ────────────────────────────────
+
+    public sealed record McpWhoAmIResponse(
+        string UserId,
+        string Scopes,
+        string TokenName,
+        string? ClientId);
+
+    public sealed record AuthorizeValidateRequest(
+        string? ClientId,
+        string? RedirectUri,
+        string? ResponseType,
+        string? CodeChallenge,
+        string? CodeChallengeMethod,
+        string? Scope);
+
+    public sealed record AuthorizeValidateResponse(
+        bool Valid,
+        string? ClientId,
+        string? ClientName,
+        string? NormalizedScope,
+        bool CanRedirectOnError,
+        string? Error,
+        string? ErrorDescription);
+
+    public sealed record AuthorizeApproveRequest(
+        string? ClientId,
+        string? RedirectUri,
+        string? Scope,
+        string? CodeChallenge,
+        string? CodeChallengeMethod,
+        string? Email,
+        string? Password);
+
+    public sealed record AuthorizeApproveResponse(
+        bool Approved,
+        string? Code,
+        bool InvalidCredentials,
+        string? ClientId,
+        string? ClientName,
+        string? NormalizedScope,
+        bool CanRedirectOnError,
+        string? Error,
+        string? ErrorDescription);
+
+    public sealed record TokenExchangeRequest(
+        string? GrantType,
+        string? ClientId,
+        string? ClientSecret,
+        string? Code,
+        string? RedirectUri,
+        string? CodeVerifier,
+        string? RefreshToken,
+        string? Scope);
+
+    public sealed record RevokeTokenRequest(
+        string? ClientId,
+        string? ClientSecret,
+        string? Token,
+        string? TokenTypeHint);
 }

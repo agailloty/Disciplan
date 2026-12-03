@@ -1,17 +1,17 @@
-using Disciplaner.Mcp.McpAuth;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using Disciplaner.Application.Mcp;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 
-namespace Disciplaner.Mcp;
+namespace Disciplaner.Web.Server.Controllers;
 
 /// <summary>
 /// Management of the current user's MCP personal access tokens (JWT-authenticated REST API).
 /// The raw token value is only returned by the create endpoint, never afterwards.
 /// </summary>
 [ApiController]
-[Authorize]
+[Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
 public sealed class McpTokensController : ControllerBase
 {
     private readonly McpTokenService _tokens;

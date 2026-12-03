@@ -60,6 +60,23 @@ public sealed class TicketsController : ControllerBase
     public async Task<IActionResult> GetMine(CancellationToken ct)
         => Ok(await _tickets.GetAssignedToMeAsync(UserId, ct));
 
+    // GET api/tickets?projectId=&sprintId=&statusCategory=&type=&assigneeId=&mine=&reportedByMe=&limit=&offset=
+    [HttpGet("api/tickets")]
+    [ProducesResponseType(typeof(IReadOnlyList<TicketDto>), StatusCodes.Status200OK)]
+    public async Task<IActionResult> SearchAll(
+        [FromQuery] Guid? projectId,
+        [FromQuery] TicketSearchRequest request,
+        CancellationToken ct)
+    {
+        try
+        {
+            var result = await _tickets.SearchAsync(request.ToQuery(projectId), UserId, ct);
+            Response.Headers["X-Total-Count"] = result.TotalCount.ToString();
+            return Ok(result.Items);
+        }
+        catch (UnauthorizedAccessException) { return Forbid(); }
+    }
+
     // GET api/projects/{projectId}/tickets?sprintId=&statusCategory=&type=&assigneeId=&mine=&reportedByMe=&limit=&offset=
     [HttpGet("api/projects/{projectId:guid}/tickets")]
     [ProducesResponseType(typeof(IReadOnlyList<TicketDto>), StatusCodes.Status200OK)]
@@ -88,7 +105,7 @@ public sealed class TicketsController : ControllerBase
         int? Limit,
         int? Offset)
     {
-        public TicketSearchQuery ToQuery(Guid projectId) => new()
+        public TicketSearchQuery ToQuery(Guid? projectId) => new()
         {
             ProjectId = projectId,
             SprintId = SprintId,

@@ -1,0 +1,33 @@
+# ── Stage 1: build the standalone .NET MCP server ────────────────────────────
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+WORKDIR /src
+
+# Copy only the projects needed by the MCP server (no Infrastructure, no EF Core, no Flutter)
+COPY src/Disciplaner.Domain/Disciplaner.Domain.csproj           src/Disciplaner.Domain/
+COPY src/Disciplaner.Application/Disciplaner.Application.csproj src/Disciplaner.Application/
+COPY src/Disciplaner.Mcp/Disciplaner.Mcp.csproj                 src/Disciplaner.Mcp/
+
+RUN dotnet restore src/Disciplaner.Mcp/Disciplaner.Mcp.csproj
+
+COPY src/Disciplaner.Domain/      src/Disciplaner.Domain/
+COPY src/Disciplaner.Application/ src/Disciplaner.Application/
+COPY src/Disciplaner.Mcp/         src/Disciplaner.Mcp/
+
+RUN dotnet publish src/Disciplaner.Mcp/Disciplaner.Mcp.csproj \
+    --configuration Release \
+    --no-restore \
+    --output /app/publish
+
+# ── Stage 2: minimal runtime (stateless HTTP MCP server) ─────────────────────
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+WORKDIR /app
+
+COPY --from=build /app/publish .
+
+# ASP.NET Core listens on 8080 by default in container images (.NET 8+)
+EXPOSE 8080
+
+# Run as the non-root app user supplied by the base image
+USER $APP_UID
+
+ENTRYPOINT ["dotnet", "disciplaner-mcp.dll"]

@@ -1,9 +1,11 @@
+using System.Security.Claims;
 using System.Text;
 using Disciplaner.Application;
+using Disciplaner.Application.Mcp;
+using Disciplaner.Domain.Common;
 using Disciplaner.Infrastructure;
 using Disciplaner.Infrastructure.Data;
 using Disciplaner.Infrastructure.Identity;
-using Disciplaner.Mcp;
 using Disciplaner.Web.Server.Identity;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -48,7 +50,30 @@ if (string.IsNullOrWhiteSpace(jwtSettings.SecretKey)
 // AdminSeed credentials are optional — if absent or placeholder, the application enters
 // first-run mode and the /api/setup endpoint allows creating the first admin account.
 
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+const string BearerOrMcpScheme = "BearerOrMcp";
+
+builder.Services.AddAuthentication(options =>
+    {
+        options.DefaultScheme = BearerOrMcpScheme;
+        options.DefaultAuthenticateScheme = BearerOrMcpScheme;
+        options.DefaultChallengeScheme = JwtBearerDefaults.AuthenticationScheme;
+    })
+    .AddPolicyScheme(BearerOrMcpScheme, "JWT or MCP Bearer token", options =>
+    {
+        options.ForwardDefaultSelector = context =>
+        {
+            var auth = context.Request.Headers.Authorization.ToString();
+            if (auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            {
+                var raw = auth["Bearer ".Length..].Trim();
+                if (raw.StartsWith(McpTokenSecurity.RawPrefix, StringComparison.Ordinal))
+                    return McpAuthConstants.AuthenticationScheme;
+            }
+            return JwtBearerDefaults.AuthenticationScheme;
+        };
+    })
+    .AddScheme<McpTokenAuthenticationOptions, McpTokenAuthenticationHandler>(
+        McpAuthConstants.AuthenticationScheme, _ => { })
     .AddJwtBearer(options =>
     {
         options.TokenValidationParameters = new TokenValidationParameters
@@ -79,8 +104,12 @@ builder.Services.AddAuthorization();
 // ── Infrastructure + Application services ────────────────────────────────────
 builder.Services.AddInfrastructure();
 
-// ── MCP connector (PAT-authenticated /mcp endpoint) ──────────────────────────
-builder.Services.AddDisciplanerMcp(builder.Configuration);
+// ── MCP backend services (PAT & OAuth persistence; MCP server runs in its own container) ─
+builder.Services.Configure<McpBackendOptions>(
+    builder.Configuration.GetSection(McpBackendOptions.SectionName));
+builder.Services.AddScoped<McpTokenService>();
+builder.Services.AddScoped<McpOAuthService>();
+builder.Services.AddMemoryCache();
 
 // ── File storage ──────────────────────────────────────────────────────────────
 builder.Services.Configure<FileStorageOptions>(
@@ -158,10 +187,43 @@ if (corsOrigins?.Length > 0)
     app.UseCors();
 app.UseStaticFiles();            // serve wwwroot (e.g. a Flutter web build copied in)
 app.UseAuthentication();
+// Defense-in-depth for MCP tokens (PAT / OAuth access token) calling the backend REST API:
+// 1) Read-only tokens cannot execute mutating HTTP verbs.
+// 2) MCP tokens cannot access sensitive account, admin, auth, or setup endpoints.
+app.Use(async (context, next) =>
+{
+    if (context.User.Identity?.IsAuthenticated == true &&
+        string.Equals(context.User.Identity.AuthenticationType, McpAuthConstants.AuthenticationScheme, StringComparison.Ordinal))
+    {
+        var path = context.Request.Path.Value ?? string.Empty;
+        if (path.StartsWith("/api/admin", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/users", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/setup", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/auth", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/calendar", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/api/me/", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = StatusCodes.Status403Forbidden;
+            return;
+        }
+
+        var method = context.Request.Method;
+        var isReadMethod = HttpMethods.IsGet(method) || HttpMethods.IsHead(method) || HttpMethods.IsOptions(method);
+        if (!isReadMethod)
+        {
+            var scopes = context.User.FindFirstValue(McpAuthConstants.ScopesClaimType);
+            if (!string.Equals(scopes, McpTokenSecurity.ReadWriteScope, StringComparison.Ordinal))
+            {
+                context.Response.StatusCode = StatusCodes.Status403Forbidden;
+                return;
+            }
+        }
+    }
+
+    await next();
+});
 app.UseAuthorization();
-app.UseRateLimiter();
 app.MapControllers();
-app.MapDisciplanerMcp("/mcp");
 app.MapFallbackToFile("index.html"); // SPA fallback — deep links of the hosted Flutter web client
 
 app.Run();

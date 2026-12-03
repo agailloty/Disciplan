@@ -27,11 +27,7 @@ public class McpOAuthTests
         """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""";
 
     private static HttpClient CreateClient(ApiFactory factory) =>
-        factory.CreateClient(new WebApplicationFactoryClientOptions
-        {
-            BaseAddress = new Uri("https://localhost"),
-            AllowAutoRedirect = false
-        });
+        factory.CreateMcpClient();
 
     private static async Task<HttpResponseMessage> PostRpcAsync(HttpClient client, string json, string? sessionId = null)
     {
@@ -136,13 +132,9 @@ public class McpOAuthTests
         // Mcp:PublicBaseUrl forces https discovery URLs (RFC 9728 §6.4 resource match).
         using var factory = new ApiFactory();
         await factory.SeedAsync();
-        using var client = factory
-            .WithWebHostBuilder(b => b.UseSetting("Mcp:PublicBaseUrl", "https://mcp-public.example.com/"))
-            .CreateClient(new WebApplicationFactoryClientOptions
-            {
-                BaseAddress = new Uri("https://localhost"),
-                AllowAutoRedirect = false
-            });
+        using var mcpFactory = new McpFactory(factory,
+            b => b.UseSetting("Mcp:PublicBaseUrl", "https://mcp-public.example.com/"));
+        using var client = mcpFactory.CreateMcpClient();
 
         using var metadata = await client.GetAsync("/.well-known/oauth-protected-resource");
         Assert.Equal(HttpStatusCode.OK, metadata.StatusCode);

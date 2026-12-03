@@ -1,14 +1,15 @@
+using System.Security.Claims;
 using Disciplaner.Domain.Common;
 using Disciplaner.Mcp.McpAuth;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Options;
 using ModelContextProtocol;
-using System.Security.Claims;
 
 namespace Disciplaner.Mcp.Tools;
 
 /// <summary>
-/// Exposes the authenticated MCP caller (PAT principal) to tool implementations:
-/// user id and token scopes. Same claim shape as the JWT flow.
+/// Exposes the authenticated MCP caller (PAT / OAuth principal) to tool implementations:
+/// user id and token scopes.
 /// </summary>
 public sealed class McpToolContext
 {
@@ -16,14 +17,19 @@ public sealed class McpToolContext
     public const int MaxPageSize = 100;
 
     private readonly IHttpContextAccessor _accessor;
+    private readonly IOptions<McpOptions> _options;
 
-    public McpToolContext(IHttpContextAccessor accessor) => _accessor = accessor;
+    public McpToolContext(IHttpContextAccessor accessor, IOptions<McpOptions> options)
+    {
+        _accessor = accessor;
+        _options = options;
+    }
 
     private ClaimsPrincipal Principal
         => _accessor.HttpContext?.User
             ?? throw new InvalidOperationException("No HTTP context available for the MCP tool call.");
 
-    /// <summary>User id resolved by the services — identical to the controllers' UserId.</summary>
+    /// <summary>User id resolved by the backend.</summary>
     public string UserId
         => Principal.FindFirstValue(ClaimTypes.NameIdentifier)
             ?? throw new McpException("The MCP request is not authenticated with a Disciplaner personal access token.");
@@ -45,11 +51,15 @@ public sealed class McpToolContext
     /// <summary>Deep link a user can click to open the ticket in the Disciplaner web client.</summary>
     public string TicketUrl(string ticketRef)
     {
-        var request = _accessor.HttpContext?.Request;
-        var baseUrl = request is null
-            ? string.Empty
-            : $"{request.Scheme}://{request.Host}";
-        return $"{baseUrl}/tickets/{ticketRef}";
+        var baseUrl = _options.Value.FrontendBaseUrl;
+        if (string.IsNullOrWhiteSpace(baseUrl))
+        {
+            var request = _accessor.HttpContext?.Request;
+            baseUrl = request is null
+                ? _options.Value.BackendUrl
+                : $"{request.Scheme}://{request.Host}";
+        }
+        return $"{baseUrl.TrimEnd('/')}/tickets/{ticketRef}";
     }
 
     /// <summary>Normalizes limit/offset tool arguments; rejects limits above the maximum.</summary>
